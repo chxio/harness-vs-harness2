@@ -32,6 +32,15 @@ def test_pipeline_runs_and_resumes(tmp_path):
     assert run(work, "--fake", "0", "0.5").returncode == 2  # a different setup cannot mix
 
 
+def test_paired_run_shares_the_first_try(tmp_path):
+    work = tmp_path / "w"
+    res = run(work, "--fake", "0", "1", "--paired")
+    assert res.returncode == 0 and "2 of 2 finished" in res.stdout, res.stderr
+    data = json.loads((work / "results.json").read_text())["results"]
+    assert {r["arm"]: (r["score"], r["agent_runs"]) for r in data} == {"A": (0, 1), "B": (1, 4), "C": (0, 4)}
+    assert len(list(work.glob("*/*/evidence"))) == 2 * 7
+
+
 def test_finished_run_is_recovered_not_repeated(tmp_path):
     work = tmp_path / "w"
     run(work, "--fake", "1", "1", "--arms", "A")
@@ -76,6 +85,11 @@ def test_harness_cannot_gain_power(tmp_path):
 def test_verdict_rule():
     def rows(gain, n):
         return [{"ticket": i, "rep": 1, "arm": a, "score": .5 + (gain if a == "B" else 0)} for i in range(n) for a in "BC"]
-    assert "Pilot only" in verdict(compare(rows(.5, 5), "B", "C"))
+    wide = rows(0, 16)
+    for r in wide:
+        r["score"] += (.3 if r["ticket"] % 2 else -.3) if r["arm"] == "B" else 0
+    assert "Inconclusive" in verdict(compare(wide, "B", "C"))
+    assert "Too early" in verdict(compare(rows(.5, 5), "B", "C"))
+    assert "regular harness with 4 tries wins" in verdict(compare(rows(-.1, 16), "B", "C"))
     assert "Harness^2 wins" in verdict(compare(rows(.1, 20), "B", "C"))
-    assert "No clear" in verdict(compare(rows(0, 20), "B", "C"))
+    assert "Practical tie" in verdict(compare(rows(0, 20), "B", "C"))

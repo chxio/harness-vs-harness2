@@ -136,7 +136,63 @@ class Unit:
             return record
         return self.step(name, build)
 
+    def select(self, runs):
+        """A judge sees the runs in random order, without scores, and picks one."""
+        order = runs[:]
+        random.Random(f"{self.args.seed}{self.ticket}{self.rep}").shuffle(order)
+
+        def build(folder):
+            desk = self.desk(folder, {f"run{i}": r for i, r in enumerate(order, 1)})
+            record = self.ask(read(PROMPTS / "select.md"), desk, folder, self.args.editor, READ_TOOLS,
+                              self.args.editor_cap)
+            tail = record["text"].rsplit("CHOICE:", 1)
+            digit = tail[1].strip(" *`")[:1] if len(tail) == 2 else ""
+            record["parsed"] = digit in ("1", "2", "3", "4") and digit != ""
+            record["picked"] = order[int(digit) - 1 if record["parsed"] else 0].name
+            return record
+        self.step("select", build)
+
     def run(self):
+        return self.run_paired() if self.arm == "paired" else [self.run_alone()]
+
+    def run_paired(self):
+        """All three setups for one ticket, sharing the first regular run.
+
+        B and C both start from run1, so luck in the first try cannot favour either. A is the
+        average of the four regular runs, a steadier estimate of "one regular run" than one try.
+        """
+        row = {"ticket": self.ticket, "rep": self.rep, "picked": None}
+
+        def summary(arm, steps, final, **extra):
+            used = [r for r in self.records if r["step"] in steps]
+            single = [r for r in used if "score" in r]
+            return {**row, "arm": arm, **final["score"], "cost_usd": sum(r["cost_usd"] for r in used),
+                    "agent_cost_usd": sum(r["cost_usd"] for r in single), "seconds": sum(r["seconds"] for r in used),
+                    "tokens": {k: sum(r["tokens"][k] for r in used) for k in used[0]["tokens"]},
+                    "agent_runs": len(single), "run_scores": {r["step"]: r["score"]["score"] for r in single},
+                    "leak": any(r["leak"] for r in single), **extra}
+
+        first = self.agent("run1", BASE)
+        edits = {k: self.edit(f"edit-{k}", k, {"reference": first}) for k in ("invariant", "domain")}
+        probes = {k: self.agent(f"probe-{k}", edits[k] / "harness") for k in edits}
+        composed = self.edit("compose", "compose", {"reference": first, **probes}, edits)
+        self.agent("final", composed / "harness")
+        runs = [first] + [self.agent(f"run{i}", BASE) for i in range(2, 5)]
+        self.select(runs)
+        by = {r["step"]: r for r in self.records}
+        regular = ["run1", "run2", "run3", "run4"]
+        a = summary("A", regular, by["run1"])
+        for key in ("score", "goal", "keep", "full_pass"):
+            a[key] = sum(by[r]["score"][key] for r in regular) / 4
+        for key in ("cost_usd", "agent_cost_usd", "seconds", "agent_runs"):
+            a[key] /= 4
+        b_steps = ["run1", "edit-invariant", "edit-domain", "probe-invariant", "probe-domain", "compose", "final"]
+        b = summary("B", b_steps, by["final"])
+        b["run_scores"]["reference"] = b["run_scores"].pop("run1")
+        picked = by["select"]["picked"]
+        return [a, b, summary("C", [*regular, "select"], by[picked], picked=picked)]
+
+    def run_alone(self):
         chosen = None
         if self.arm == "A":
             final = self.agent("run1", BASE)
@@ -148,19 +204,7 @@ class Unit:
             final = self.agent("final", composed / "harness")
         else:
             runs = [self.agent(f"run{i}", BASE) for i in range(1, 5)]
-            order = runs[:]
-            random.Random(f"{self.args.seed}{self.ticket}{self.rep}").shuffle(order)
-
-            def build(folder):
-                desk = self.desk(folder, {f"run{i}": r for i, r in enumerate(order, 1)})
-                record = self.ask(read(PROMPTS / "select.md"), desk, folder, self.args.editor, READ_TOOLS,
-                                  self.args.editor_cap)
-                tail = record["text"].rsplit("CHOICE:", 1)
-                digit = tail[1].strip()[:1] if len(tail) == 2 else ""
-                record["parsed"] = digit in ("1", "2", "3", "4") and digit != ""
-                record["picked"] = order[int(digit) - 1 if record["parsed"] else 0].name
-                return record
-            self.step("select", build)
+            self.select(runs)
             chosen = self.records[-1]["picked"]
             final = self.dir / chosen
         record = json.loads(read(final / "done.json"))
@@ -202,6 +246,7 @@ def main():
     p.add_argument("--work", type=Path, required=True, help="folder for all runs, outside this repo")
     p.add_argument("--tickets", nargs="+", default=ticket_ids(), choices=ticket_ids())
     p.add_argument("--arms", nargs="+", default=["A", "B", "C"], choices=["A", "B", "C"])
+    p.add_argument("--paired", action="store_true", help="the deciding test: all setups share the first regular run")
     p.add_argument("--reps", type=int, default=1)
     p.add_argument("--agent", default="claude-haiku-5-5")
     p.add_argument("--editor", default="claude-sonnet-5-5")
@@ -232,12 +277,13 @@ def main():
     config.write_text(json.dumps(now, indent=1), encoding="utf-8")
 
     budget, results, stopped = Budget(args.max_usd, args.week_cap), [], None
-    units = [Unit(args, budget, t, r, a) for r in range(1, args.reps + 1) for t in args.tickets for a in args.arms]
+    units = [Unit(args, budget, t, r, a) for r in range(1, args.reps + 1) for t in args.tickets
+             for a in (["paired"] if args.paired else args.arms)]
     with ThreadPoolExecutor(args.jobs) as pool:
         futures = [pool.submit(u.run) for u in units]
         for unit, future in zip(units, futures):
             try:
-                results.append(future.result())
+                results.extend(future.result())
             except StopExperiment as exc:
                 stopped = stopped or str(exc)
                 for other in futures:
@@ -247,7 +293,7 @@ def main():
                     raise
     (args.work / "results.json").write_text(json.dumps({"config": now, "stopped": stopped, "results": results},
                                                        indent=1), encoding="utf-8")
-    print(f"{len(results)} of {len(units)} finished. API-price total ${budget.spent:.2f}.")
+    print(f"{len(results) // (3 if args.paired else 1)} of {len(units)} finished. API-price total ${budget.spent:.2f}.")
     if stopped:
         print("STOPPED:", stopped)
         return 3

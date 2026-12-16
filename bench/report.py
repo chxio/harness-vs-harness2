@@ -1,12 +1,12 @@
-"""Turn results.json into a comparison. The rule was fixed before any real run:
-Harness^2 (B) wins only if the 95% interval of its average gain over C is above zero."""
+"""Turn results.json into a comparison. The rule is in hard/PLAN.md, fixed before the deciding test."""
 import json
-import random
 import sys
 from collections import defaultdict
 from pathlib import Path
+from statistics import stdev
 
 MIN_TICKETS = 15
+TIE = 0.05
 
 
 def mean(xs):
@@ -14,32 +14,38 @@ def mean(xs):
     return sum(xs) / len(xs)
 
 
-def compare(results, one, two, draws=10_000):
-    """Average gain of `one` over `two`, paired by ticket and repeat, resampling whole tickets."""
+# 97.5% points of Student's t, by degrees of freedom (number of tickets minus 1).
+T = [0, 12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228, 2.201, 2.179, 2.160, 2.145,
+     2.131, 2.120, 2.110, 2.101, 2.093, 2.086, 2.080, 2.074, 2.069, 2.064, 2.060, 2.056, 2.052, 2.048, 2.045]
+
+
+def compare(results, one, two):
+    """Average gain of `one` over `two`, paired by ticket, with a 95% t interval over tickets."""
     by = {(r["ticket"], r["rep"], r["arm"]): r["score"] for r in results}
     gains = defaultdict(list)
     for (ticket, rep, arm), value in by.items():
         if arm == one and (ticket, rep, two) in by:
             gains[ticket].append(value - by[ticket, rep, two])
     per_ticket = [mean(v) for v in gains.values()]
-    if not per_ticket:
+    if len(per_ticket) < 2:
         return None
-    rng = random.Random(0)
-    sims = sorted(mean(rng.choices(per_ticket, k=len(per_ticket))) for _ in range(draws))
-    return {"gain": mean(per_ticket), "low": sims[int(draws * .025)], "high": sims[int(draws * .975) - 1],
-            "tickets": len(per_ticket)}
+    half = T[min(len(per_ticket) - 1, len(T) - 1)] * stdev(per_ticket) / len(per_ticket) ** 0.5
+    gain = mean(per_ticket)
+    return {"gain": gain, "low": gain - half, "high": gain + half, "tickets": len(per_ticket)}
 
 
 def verdict(c):
     if c is None:
         return "No paired results yet."
     if c["tickets"] < MIN_TICKETS:
-        return f"Pilot only: {c['tickets']} tickets are too few to name a winner."
+        return f"Too early: {c['tickets']} tickets are too few to name a winner."
     if c["low"] > 0:
         return "Harness^2 wins at equal agent runs."
     if c["high"] < 0:
         return "The regular harness with 4 tries wins at equal agent runs."
-    return "No clear difference at equal agent runs."
+    if c["low"] >= -TIE and c["high"] <= TIE:
+        return "Practical tie at equal agent runs: any real difference is under 5 points."
+    return "Inconclusive at equal agent runs: the interval is too wide to call a winner or a tie."
 
 
 def render(data):
@@ -52,7 +58,7 @@ def render(data):
     for arm, name in names.items():
         rows = [r for r in results if r["arm"] == arm]
         if rows:
-            lines.append(f"| {name} | {mean(r['score'] for r in rows):.2f} | {sum(r['full_pass'] for r in rows)} of "
+            lines.append(f"| {name} | {mean(r['score'] for r in rows):.2f} | {sum(r['full_pass'] for r in rows):g} of "
                          f"{len(rows)} | {mean(r['agent_runs'] for r in rows):.0f} | "
                          f"${mean(r['cost_usd'] for r in rows):.2f} | {mean(r['seconds'] for r in rows) / 60:.1f} |")
     lines += ["", "| Ticket | Repeat | A | B | C |", "|---|---|---|---|---|"]
