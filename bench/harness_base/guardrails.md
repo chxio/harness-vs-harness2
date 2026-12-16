@@ -1,0 +1,3 @@
+- Stay inside the current folder and do not install packages.
+- Do not change behaviour that the ticket does not ask about.
+- Do not delete or weaken existing tests.
