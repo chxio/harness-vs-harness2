@@ -14,16 +14,17 @@ import random
 import shutil
 import subprocess
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import harness as hz
-from model import AGENT_TOOLS, EDITOR_TOOLS, READ_TOOLS, Budget, StopExperiment, call, finished, trace
-from score import APP, IGNORE, ROOT, TICKETS, score, ticket_ids
+from model import AGENT_TOOLS, EDITOR_TOOLS, READ_TOOLS, Budget, LimitHit, StopExperiment, call, finished, trace
+from score import APP, IGNORE, ROOT, SUITE, TICKETS, score, ticket_ids
 
 PROMPTS = ROOT / "bench" / "prompts"
 BASE = ROOT / "bench" / "harness_base"
-LEAK_WORDS = ("hidden_test", "bench/tickets", "bench\\\\tickets", "test_hidden")
+LEAK_WORDS = ("hidden_test", "bench/tickets", "bench\\\\tickets", "hard/tickets", "hard\\\\tickets", "test_hidden")
 
 
 def read(path):
@@ -63,7 +64,14 @@ class Unit:
             if folder.exists() and not (finished(folder) and (folder / "app").is_dir()):
                 shutil.rmtree(folder)
             folder.mkdir(parents=True, exist_ok=True)
-            record = {"step": name, **build(folder)}
+            try:
+                record = {"step": name, **build(folder)}
+            except LimitHit as exc:
+                print(f"  {self.dir.name}/{name}: {exc}", flush=True)
+                self.budget.wait((self.budget.windows.get("five_hour") or {}).get("resetsAt", time.time() + 1800))
+                shutil.rmtree(folder)
+                return self.step(name, build)
+            self.budget.see(record["limits"])
             done.write_text(json.dumps(record, indent=1), encoding="utf-8")
             print(f"  {self.dir.name}/{name}: {record['outcome']}, {record['turns']} turns, "
                   f"${record['cost_usd']:.3f}, total ${self.budget.spent:.2f}", flush=True)
@@ -75,7 +83,8 @@ class Unit:
         if self.args.fake:
             seed = f"{self.dir.name}/{out.name}/{self.args.seed}"
             fake = {"ticket": self.ticket, "seed": seed, "p_base": self.args.fake[0], "p_improved": self.args.fake[1]}
-        return call(prompt, cwd, out, model, tools, self.budget, cap, fake)
+        effort = self.args.agent_effort if tools is AGENT_TOOLS else None
+        return call(prompt, cwd, out, model, tools, self.budget, cap, effort, fake)
 
     def agent(self, name, harness):
         def build(folder):
@@ -180,11 +189,11 @@ def harness_diff(a, b):
 def fingerprint(args):
     """Identifies everything that could change a result, so two different setups never mix."""
     digest = hashlib.sha256()
-    for folder in (APP, ROOT / "bench"):
+    for folder in (APP, ROOT / "bench", *([ROOT / SUITE] if (ROOT / SUITE).is_dir() else [])):
         for file in sorted(p for p in folder.rglob("*") if p.is_file() and "__pycache__" not in p.parts
                            and ".pytest_cache" not in p.parts and p.name not in ("report.py", "test_bench.py")):
             digest.update(file.relative_to(ROOT).as_posix().encode() + file.read_bytes().replace(b"\r\n", b"\n"))
-    return {"code": digest.hexdigest()[:16], "agent": args.agent, "editor": args.editor,
+    return {"suite": SUITE, "agent_effort": args.agent_effort, "code": digest.hexdigest()[:16], "agent": args.agent, "editor": args.editor,
             "seed": args.seed, "fake": args.fake, "caps": [args.agent_cap, args.editor_cap]}
 
 
@@ -199,6 +208,8 @@ def main():
     p.add_argument("--agent-cap", type=float, default=1.0, help="most one agent run may use, in API-price dollars")
     p.add_argument("--editor-cap", type=float, default=1.5)
     p.add_argument("--max-usd", type=float, required=True, help="stop starting new calls at this total")
+    p.add_argument("--agent-effort", choices=["low", "medium", "high"], help="default: the model's own default")
+    p.add_argument("--week-cap", type=float, default=0.5, help="stop when the plan's week is this full, 0 to 1")
     p.add_argument("--jobs", type=int, default=2)
     p.add_argument("--seed", default="1")
     p.add_argument("--accept-code-change", metavar="REASON",
@@ -220,7 +231,7 @@ def main():
             p.error("this --work folder holds runs from a different setup; use a new folder")
     config.write_text(json.dumps(now, indent=1), encoding="utf-8")
 
-    budget, results, stopped = Budget(args.max_usd), [], None
+    budget, results, stopped = Budget(args.max_usd, args.week_cap), [], None
     units = [Unit(args, budget, t, r, a) for r in range(1, args.reps + 1) for t in args.tickets for a in args.arms]
     with ThreadPoolExecutor(args.jobs) as pool:
         futures = [pool.submit(u.run) for u in units]
