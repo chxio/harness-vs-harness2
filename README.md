@@ -5,7 +5,8 @@ around it. This repo asks whether an agent that rewrites its own harness for eac
 (Harness², [Google Cloud AI Research and Northwestern, 2026](https://arxiv.org/abs/2610.14224))
 beats a fixed harness given the same number of tries.
 
-**Status:** the experiment code is ready and tested with a fake model. There are no real results yet.
+**Status:** the [pilot](results/pilot.md) is done. All three setups solved all 5 tickets, so they were
+too easy to separate the harnesses. There is no winner yet. Harder tickets come next.
 
 ## What is compared
 
