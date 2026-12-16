@@ -32,6 +32,19 @@ def test_pipeline_runs_and_resumes(tmp_path):
     assert run(work, "--fake", "0", "0.5").returncode == 2  # a different setup cannot mix
 
 
+def test_finished_run_is_recovered_not_repeated(tmp_path):
+    work = tmp_path / "w"
+    run(work, "--fake", "1", "1", "--arms", "A")
+    step = work / "t1_summary-r1-A" / "run1"
+    (step / "done.json").unlink()
+    log = step / "transcript.jsonl"
+    log.write_text('{"type": "system", "subtype": "permission_denied", "message": "plain text"}\n' + log.read_text())
+    marked = log.read_text()
+    assert run(work, "--fake", "1", "1", "--arms", "A").returncode == 0
+    assert log.read_text() == marked
+    assert json.loads((step / "done.json").read_text())["score"]["score"] == 1
+
+
 def test_judges_never_see_scores(tmp_path):
     work = tmp_path / "w"
     run(work, "--fake", "1", "1")

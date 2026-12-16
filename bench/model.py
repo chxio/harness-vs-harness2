@@ -33,10 +33,18 @@ class Budget:
             raise StopExperiment(f"Spending cap reached (${self.spent:.2f} of ${self.cap:.2f})")
 
 
+def finished(folder):
+    """True if this folder already holds a complete model call."""
+    log = Path(folder) / "transcript.jsonl"
+    return log.exists() and any(e.get("type") == "result" for e in read_events(log))
+
+
 def call(prompt, cwd, out, model, tools, budget, per_call_usd, fake=None, timeout=1800):
     """Run once and return a record. `out` is the folder for transcript.jsonl."""
-    budget.check()
     out = Path(out)
+    if finished(out):  # the model finished, but we stopped before saving: never run it twice
+        return record_of(out, model, budget)
+    budget.check()
     out.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ)
     env["PATH"] = str(Path(sys.executable).parent) + os.pathsep + env.get("PATH", "")
@@ -72,6 +80,10 @@ def call(prompt, cwd, out, model, tools, budget, per_call_usd, fake=None, timeou
             else:
                 proc.kill()
             proc.communicate()
+    return record_of(out, model, budget, timed_out)
+
+
+def record_of(out, model, budget, timed_out=False):
     events = read_events(out / "transcript.jsonl")
     result = next((e for e in reversed(events) if e.get("type") == "result"), None)
     if result is None and not timed_out:
@@ -111,7 +123,8 @@ def trace(path, limit=40_000):
     """Readable summary of a transcript: what the model said, called and got back."""
     parts = []
     for event in read_events(path):
-        content = (event.get("message") or {}).get("content")
+        message = event.get("message")  # some system events carry plain text here
+        content = message.get("content") if isinstance(message, dict) else None
         if event.get("type") not in ("assistant", "user") or not isinstance(content, list):
             continue
         for block in content:

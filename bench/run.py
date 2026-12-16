@@ -18,7 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import harness as hz
-from model import AGENT_TOOLS, EDITOR_TOOLS, READ_TOOLS, Budget, StopExperiment, call, trace
+from model import AGENT_TOOLS, EDITOR_TOOLS, READ_TOOLS, Budget, StopExperiment, call, finished, trace
 from score import APP, IGNORE, ROOT, TICKETS, score, ticket_ids
 
 PROMPTS = ROOT / "bench" / "prompts"
@@ -60,9 +60,9 @@ class Unit:
             record = json.loads(read(done))
             self.budget.add(record["cost_usd"])
         else:
-            if folder.exists():
+            if folder.exists() and not (finished(folder) and (folder / "app").is_dir()):
                 shutil.rmtree(folder)
-            folder.mkdir(parents=True)
+            folder.mkdir(parents=True, exist_ok=True)
             record = {"step": name, **build(folder)}
             done.write_text(json.dumps(record, indent=1), encoding="utf-8")
             print(f"  {self.dir.name}/{name}: {record['outcome']}, {record['turns']} turns, "
@@ -80,12 +80,13 @@ class Unit:
     def agent(self, name, harness):
         def build(folder):
             space = folder / "app"
-            shutil.copytree(APP, space, ignore=IGNORE)
-            hz.install(harness, space)
+            if not finished(folder):
+                shutil.copytree(APP, space, ignore=IGNORE)
+                hz.install(harness, space)
             record = self.ask(f"Solve this ticket.\n\n{read(TICKETS / self.ticket / 'ticket.md')}",
                               space, folder, self.args.agent, AGENT_TOOLS, self.args.agent_cap)
             evidence = folder / "evidence"
-            evidence.mkdir()
+            evidence.mkdir(exist_ok=True)
             (evidence / "trace.md").write_text(trace(folder / "transcript.jsonl"), encoding="utf-8")
             (evidence / "diff.patch").write_text(make_diff(APP, space), encoding="utf-8")
             try:
@@ -200,6 +201,8 @@ def main():
     p.add_argument("--max-usd", type=float, required=True, help="stop starting new calls at this total")
     p.add_argument("--jobs", type=int, default=2)
     p.add_argument("--seed", default="1")
+    p.add_argument("--accept-code-change", metavar="REASON",
+                   help="continue an old --work folder after a fix that cannot change results; the reason is logged")
     p.add_argument("--fake", type=float, nargs=2, metavar=("P_BASE", "P_IMPROVED"), help="use the free fake model")
     args = p.parse_args()
     args.work = args.work.resolve()
@@ -207,8 +210,14 @@ def main():
         p.error("--work must be outside the repo, so agents cannot come across the hidden tests")
     args.work.mkdir(parents=True, exist_ok=True)
     config, now = args.work / "config.json", fingerprint(args)
-    if config.exists() and json.loads(read(config)) != now:
-        p.error("this --work folder holds runs from a different setup; use a new folder")
+    if config.exists():
+        old = json.loads(read(config))
+        now["code_changes"] = old.pop("code_changes", [])
+        same = {k: v for k, v in now.items() if k != "code_changes"}
+        if args.accept_code_change and {**old, "code": same["code"]} == same and old != same:
+            now["code_changes"].append({"from": old["code"], "reason": args.accept_code_change})
+        elif old != same:
+            p.error("this --work folder holds runs from a different setup; use a new folder")
     config.write_text(json.dumps(now, indent=1), encoding="utf-8")
 
     budget, results, stopped = Budget(args.max_usd), [], None
