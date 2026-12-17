@@ -4,7 +4,7 @@
 At the same number of agent runs, both scored 0.80. Harness² cost about 1.5 times as much.
 
 The plan is [hard/PLAN.md](../hard/PLAN.md). It was pushed before the first run. Agent: Claude Haiku 4.5.
-Editor and judge: Claude Sonnet 5.5. Raw numbers: [deciding-test.json](deciding-test.json).
+Editor and judge: Claude Sonnet 5.5. Every run's score: [deciding-test.csv](deciding-test.csv).
 
 | Setup | Average score | API-price cost per ticket | Agent and editor minutes |
 |---|---|---|---|
