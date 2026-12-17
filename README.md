@@ -15,7 +15,7 @@ tokens at API prices. The plan's usage limit is the main reason the test could n
 - [Beginner's guide](docs/BEGINNERS-GUIDE.md): what was done and why, with no background needed
 - [Architecture](docs/ARCHITECTURE.md): how the pieces fit together
 - [The earlier pilot](results/pilot.md)
-- [LinkedIn carousel](docs/media/Harness2-vs-trying-again-carousel.pdf) (7 pages, PDF)
+- [LinkedIn carousel](docs/media/Harness2-vs-trying-again-carousel.pdf) (8 pages, PDF)
 
 ## What is compared
 
