@@ -5,8 +5,10 @@ around it. This repo asks whether an agent that rewrites its own harness for eac
 (Harness², [Google Cloud AI Research and Northwestern, 2026](https://arxiv.org/abs/2610.14224))
 beats a fixed harness given the same number of tries.
 
-**Status:** the [pilot](results/pilot.md) is done. All three setups solved all 5 tickets, so they were
-too easy to separate the harnesses. There is no winner yet. Harder tickets come next.
+**Result:** on 15 hard tickets with Claude Haiku 4.5, both scored 0.80 at the same number of agent
+runs, and Harness² cost about 1.5 times as much. The formal verdict is *inconclusive*: the true
+difference could be up to about 7 points either way. See the
+[deciding test](results/deciding-test.md) and the earlier [pilot](results/pilot.md).
 
 ## What is compared
 
@@ -19,7 +21,8 @@ too easy to separate the harnesses. There is no winner yet. Harder tickets come 
 C matters most. B gets four runs, so beating A could just mean it had more tries.
 
 **The rule, fixed before any real run:** B wins only if the 95% interval of its average gain over C,
-compared ticket by ticket, is above zero. Below 15 tickets the report refuses to name a winner.
+compared ticket by ticket, is above zero. Below 15 tickets the report refuses to name a winner. The full
+rule is in [hard/PLAN.md](hard/PLAN.md).
 
 ## How it is scored
 
@@ -58,7 +61,9 @@ run stops starting new calls at that total, and the same command continues where
 ## Where things are
 
 - `app/`: the expense tracker
-- `bench/tickets/`: tickets, hidden tests, reference solutions
+- `bench/tickets/`: the pilot's tickets, hidden tests and reference solutions
+- `hard/`: the larger app and tickets of the deciding test (set `BENCH_SUITE=hard` to use them)
+- `results/`: what the real runs showed
 - `bench/harness_base/`: the regular harness
 - `bench/prompts/`: what the Harness² editors and the judge are told
 - `bench/run.py`, `bench/report.py`: the experiment and its report
