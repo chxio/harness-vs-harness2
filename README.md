@@ -5,10 +5,15 @@ around it. This repo asks whether an agent that rewrites its own harness for eac
 (Harness², [Google Cloud AI Research and Northwestern, 2026](https://arxiv.org/abs/2610.14224))
 beats a fixed harness given the same number of tries.
 
-**Result:** on 15 hard tickets with Claude Haiku 4.5, both scored 0.80 at the same number of agent
-runs, and Harness² cost about 1.5 times as much. The formal verdict is *inconclusive*: the true
-difference could be up to about 7 points either way. See the
-[deciding test](results/deciding-test.md) and the earlier [pilot](results/pilot.md).
+**Verdict: inconclusive.** On 15 hard tickets with Claude Haiku 4.5, both scored 0.80 at the same number
+of agent runs, and Harness² cost about 1.5 times as much. The true difference could be up to about 7
+points either way. The whole project ran on one laptop and one Claude Pro plan, and used about $67 of
+tokens at API prices. The plan's usage limit is the main reason the test could not be larger.
+
+- [The result](results/deciding-test.md), with setup, costs and limits
+- [Beginner's guide](docs/BEGINNERS-GUIDE.md): what was done and why, with no background needed
+- [Architecture](docs/ARCHITECTURE.md): how the pieces fit together
+- [The earlier pilot](results/pilot.md)
 
 ## What is compared
 
@@ -45,6 +50,9 @@ python bench/run.py --work ../work-t1 --max-usd 4 --tickets t1_summary   # one r
 python bench/report.py ../work-t1
 ```
 
+That uses the pilot's easy tickets. For the deciding test, set the environment variable `BENCH_SUITE` to
+`hard` and add `--paired --agent claude-haiku-4-5`. The full test used about $61 at API prices.
+
 `--max-usd` counts tokens at API prices. On a Claude plan it is a measure of usage, not a bill. The
 run stops starting new calls at that total, and the same command continues where it stopped.
 
@@ -67,4 +75,5 @@ run stops starting new calls at that total, and the same command continues where
 - `bench/harness_base/`: the regular harness
 - `bench/prompts/`: what the Harness² editors and the judge are told
 - `bench/run.py`, `bench/report.py`: the experiment and its report
-- `lessons/`: short explanations, in order
+- `docs/`: the beginner's guide and the architecture
+- `lessons/`: a hands-on exercise with the app

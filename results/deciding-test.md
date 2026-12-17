@@ -1,7 +1,13 @@
 # Deciding test: regular harness vs Harness² (16 to 17 December 2026)
 
-**Verdict under the rule fixed in advance: inconclusive, with no measurable advantage for Harness².**
-At the same number of agent runs, both scored 0.80. Harness² cost about 1.5 times as much.
+## Verdict: INCONCLUSIVE
+
+On 15 hard tickets, Harness² and the regular harness both scored 0.80 when each got 4 agent runs.
+The true difference could be anywhere from 7 points worse to 7 points better for Harness², so this test
+cannot name a winner and cannot prove a tie. Harness² cost about 1.5 times as much per ticket.
+
+This holds for the setup below: a small reimplementation, one app, one older model and a
+consumer subscription's usage limit. It is not a verdict on Google's system.
 
 The plan is [hard/PLAN.md](../hard/PLAN.md). It was pushed before the first run. Agent: Claude Haiku 4.5.
 Editor and judge: Claude Sonnet 5.5. Every run's score: [deciding-test.csv](deciding-test.csv).
@@ -49,6 +55,42 @@ Ticket by ticket, Harness² scored higher on 5, lower on 4 and the same on 6.
 
 It is not a proven tie. That needs the whole interval within 5 points either way. With differences
 this variable, that would take roughly 25 to 35 tickets, if the true difference is near zero.
+
+## Setup
+
+| | |
+|---|---|
+| Computer | MSI Thin 15 B12UCX laptop: Intel Core i5-12450H (8 cores), 16 GB memory, RTX 2050, Windows 11 |
+| What the laptop did | Ran the experiment script, the app and the tests. The models ran in Anthropic's cloud, so the graphics card was not used |
+| Agent | Claude Haiku 4.5 in Claude Code 2.1.347 |
+| Editor and judge | Claude Sonnet 5.5 |
+| Plan | One Claude Pro subscription, shared with normal chat use |
+| Software | Python 3.12 (Anaconda), Flask, SQLite, pytest |
+
+## Cost
+
+Costs are token use at API list prices. The runs were on a Pro plan, so they show usage and were not billed.
+
+| Stage | Agent runs | API-price cost |
+|---|---|---|
+| Pilot, 5 easy tickets (Haiku 5.5) | 45 | $3.37 |
+| Difficulty checks (Haiku 5.5) | 23 | $0.62 |
+| Difficulty check (Haiku 4.5) | 6 | $2.66 |
+| Deciding test, with $3.10 for the unfinished 16th ticket | 111 | $60.82 |
+| **Total** | **185** | **$67.47** |
+
+The plan's weekly usage went from 6% to 60% over the two days. That includes building all of this in
+chat, so the experiment alone used less.
+
+## Constraints, and what they did to the result
+
+- **Usage limit, the main one.** It forced one run per ticket instead of two, and 15 finished tickets
+  instead of 16 or more. Fewer runs mean a wider interval, which is why the verdict is inconclusive.
+- **Waiting.** The plan also limits each five-hour session. The deciding test needed 7.4 hours of model
+  time but took about 28 hours, mostly waiting for resets.
+- **Model choice.** Haiku 5.5 was cheap but solved nearly everything. The older Haiku 4.5 made enough
+  mistakes to measure, at roughly 15 times the cost per run.
+- **Laptop hardware was not the bottleneck.** It ran two tickets at a time and had to stay awake.
 
 ## What to know before relying on it
 
