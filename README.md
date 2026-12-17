@@ -11,9 +11,11 @@ points either way. The whole project ran on one laptop and one Claude Pro plan, 
 tokens at API prices. The plan's usage limit is the main reason the test could not be larger.
 
 - [The result](results/deciding-test.md), with setup, costs and limits
+- [Recommendations](results/recommendations.md): what to use for light, hard and failing tasks
 - [Beginner's guide](docs/BEGINNERS-GUIDE.md): what was done and why, with no background needed
 - [Architecture](docs/ARCHITECTURE.md): how the pieces fit together
 - [The earlier pilot](results/pilot.md)
+- [LinkedIn carousel](docs/media/Harness2-vs-trying-again-carousel.pdf) (7 pages, PDF)
 
 ## What is compared
 
